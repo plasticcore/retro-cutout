@@ -31,7 +31,7 @@ class ToggleModule : IXposedHookLoadPackage {
                 Activity::class.java,
                 "onResume",
                 object : XC_MethodHook() {
-                    override fun afterHookedMethod(param: MethodHookParam) {
+                    override fun afterHookedMethod(param: XC_MethodHook.MethodHookParam) {
                         (param.thisObject as? Activity)?.let { CutoutController.attach(it) }
                     }
                 }
@@ -52,7 +52,7 @@ class ToggleModule : IXposedHookLoadPackage {
                 "dispatchKeyEvent",
                 KeyEvent::class.java,
                 object : XC_MethodHook() {
-                    override fun beforeHookedMethod(param: MethodHookParam) {
+                    override fun beforeHookedMethod(param: XC_MethodHook.MethodHookParam) {
                         val event = param.args[0] as? KeyEvent ?: return
                         if (event.keyCode != CutoutController.TRIGGER_KEYCODE) return
                         if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {

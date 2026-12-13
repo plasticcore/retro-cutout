@@ -5,7 +5,7 @@ plugins {
 
 android {
     namespace = "com.retrocutout"
-    compileSdk = 35
+    compileSdk = 34
 
     defaultConfig {
         applicationId = "com.retrocutout"
@@ -32,6 +32,7 @@ android {
 }
 
 dependencies {
-    // 只编译期需要，运行时由 LSPosed 提供
-    compileOnly("de.robv.android.xposed:api:82")
+    // 本地 stub，只参与编译，不会打进 APK；运行时由 LSPosed 提供真正的实现。
+    // 这样构建完全不依赖 api.xposed.info 这个经常抽风的仓库。
+    compileOnly(project(":xposed-stub"))
 }

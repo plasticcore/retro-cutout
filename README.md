@@ -29,15 +29,18 @@ RetroArch 的宽高比设为「核心提供 / 保持宽高比」时，画面会�
 
 ### 方式二：本地
 
-需要 JDK 17 + Android SDK（platform 35、build-tools 35.0.0），然后：
+需要 JDK 17 + Android SDK（platform 34、build-tools 34.0.0），然后：
 
 ```bash
 gradle assembleDebug
 # 产物：app/build/outputs/apk/debug/app-debug.apk
 ```
 
-> 没有 gradle wrapper，是因为仓库里不放二进制。本地有 gradle 8.9+ 即可；
+> 没有 gradle wrapper，是因为仓库里不放二进制。本地有 gradle 8.7+ 即可；
 > 或者用 Android Studio 直接打开这个目录。
+
+Xposed API 用的是 `xposed-stub` 模块里的本地 stub（`compileOnly`，不会打进 APK），
+所以构建过程**不依赖 api.xposed.info** 这个经常不可达的仓库。
 
 ## 安装与启用
 
