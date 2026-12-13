@@ -1,13 +1,13 @@
 #!/system/bin/sh
 # RetroCutout 按键触发器
 #
-# 触发键：手机壳上的电源键（内核报 BTN_MODE）
-# 动作：  发送广播，让 RetroArch 进程里的 RetroCutout 模块切换
+# 触发键：手机壳上那颗电源键（默认按 BTN_MODE 匹配）
+# 动作：  发广播，让 RetroArch 进程里的 RetroCutout 模块切换
 #        「铺满（含摄像头区域）」⇄「避让摄像头」
 #
-# 为什么不用模块里的按键 hook：RetroArch 的输入可能走原生 AInputQueue，
-# 不经过 Java 的 dispatchKeyEvent，hook 收不到。这个脚本直接读 evdev，
-# 与 RetroArch 怎么收输入无关。
+# 排查用：
+#   DEBUG=1 sh case-button-toggle.sh        # 把所有按键事件写进日志
+#   tail -f /data/local/tmp/retrocutout.log # 另开一个窗口看
 #
 # 用法：
 #   adb push case-button-toggle.sh /data/local/tmp/
@@ -20,6 +20,9 @@
 PKG=com.retroarch
 ACTION=com.retrocutout.TOGGLE
 DEVNAME="复古掌机保护壳"
+LOG=/data/local/tmp/retrocutout.log
+DEBUG=${DEBUG:-0}
+TRIGGER=${TRIGGER:-BTN_MODE}
 
 find_dev() {
   for d in /dev/input/event*; do
@@ -32,6 +35,8 @@ find_dev() {
   return 1
 }
 
+echo "RetroCutout: start, trigger=$TRIGGER debug=$DEBUG" >> "$LOG"
+
 while true; do
   DEV=$(find_dev)
   if [ -z "$DEV" ]; then
@@ -39,18 +44,25 @@ while true; do
     continue
   fi
 
-  echo "RetroCutout: watching $DEV (按壳上的电源键切换)"
+  echo "RetroCutout: watching $DEV" >> "$LOG"
 
   LAST=0
   getevent -l "$DEV" 2>/dev/null | while read -r line; do
+    # 调试模式：把所有 EV_KEY 记下来，用来确认某个键到底报什么名字
+    if [ "$DEBUG" = "1" ]; then
+      case "$line" in
+        *EV_KEY*) echo "$line" >> "$LOG" ;;
+      esac
+    fi
+
     case "$line" in
-      *BTN_MODE*DOWN*)
+      *"$TRIGGER"*DOWN*)
         NOW=$(date +%s)
-        # 2 秒防抖，长按电源键不会连发
+        # 2 秒防抖，长按不会连发
         if [ $((NOW - LAST)) -ge 2 ]; then
           LAST=$NOW
           am broadcast -a "$ACTION" -p "$PKG" >/dev/null 2>&1
-          echo "RetroCutout: toggled"
+          echo "RetroCutout: toggled at $NOW" >> "$LOG"
         fi
         ;;
     esac
