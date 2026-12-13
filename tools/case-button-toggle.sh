@@ -1,12 +1,21 @@
 #!/system/bin/sh
-# 监听手机壳上的 MODE 键，按下时通知 RetroArch 进程里的 RetroCutout 模块切换模式。
-# 适用于「模块的按键 hook 不生效」的情况（RetroArch 走原生输入队列）。
+# RetroCutout 按键触发器
+#
+# 触发键：手机壳上的电源键（内核报 BTN_MODE）
+# 动作：  发送广播，让 RetroArch 进程里的 RetroCutout 模块切换
+#        「铺满（含摄像头区域）」⇄「避让摄像头」
+#
+# 为什么不用模块里的按键 hook：RetroArch 的输入可能走原生 AInputQueue，
+# 不经过 Java 的 dispatchKeyEvent，hook 收不到。这个脚本直接读 evdev，
+# 与 RetroArch 怎么收输入无关。
 #
 # 用法：
 #   adb push case-button-toggle.sh /data/local/tmp/
 #   adb shell su -c "sh /data/local/tmp/case-button-toggle.sh"
 #
-# 开机自启：放进 Magisk 的 /data/adb/service.d/，名字以 .sh 结尾，并在开头 sleep 10
+# 开机自启（Magisk）：
+#   adb push case-button-toggle.sh /data/adb/service.d/case-button-toggle.sh
+#   adb shell su -c "chmod 755 /data/adb/service.d/case-button-toggle.sh"
 
 PKG=com.retroarch
 ACTION=com.retrocutout.TOGGLE
@@ -23,18 +32,30 @@ find_dev() {
   return 1
 }
 
-DEV=$(find_dev)
-if [ -z "$DEV" ]; then
-  echo "未找到「$DEVNAME」的输入节点，请先让壳连上"
-  exit 1
-fi
+while true; do
+  DEV=$(find_dev)
+  if [ -z "$DEV" ]; then
+    sleep 5
+    continue
+  fi
 
-echo "RetroCutout: 监听 $DEV，按壳上的 MODE 键切换"
+  echo "RetroCutout: watching $DEV (按壳上的电源键切换)"
 
-getevent -l "$DEV" | while read -r line; do
-  case "$line" in
-    *BTN_MODE*DOWN*)
-      am broadcast -a "$ACTION" -p "$PKG" >/dev/null 2>&1
-      ;;
-  esac
+  LAST=0
+  getevent -l "$DEV" 2>/dev/null | while read -r line; do
+    case "$line" in
+      *BTN_MODE*DOWN*)
+        NOW=$(date +%s)
+        # 2 秒防抖，长按电源键不会连发
+        if [ $((NOW - LAST)) -ge 2 ]; then
+          LAST=$NOW
+          am broadcast -a "$ACTION" -p "$PKG" >/dev/null 2>&1
+          echo "RetroCutout: toggled"
+        fi
+        ;;
+    esac
+  done
+
+  # getevent 退出（壳断开/重连）后回到外层循环重新找设备
+  sleep 2
 done

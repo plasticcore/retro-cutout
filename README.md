@@ -57,14 +57,20 @@ Xposed API 用的是 `xposed-stub` 模块里的本地 stub（`compileOnly`，不
 
 ## 兜底：按键不生效时
 
+RetroArch 的输入可能走原生 `AInputQueue`，不经过 Java 的 `dispatchKeyEvent`，
+这时模块里的按键 hook 收不到事件（广播仍然有效）。用脚本直接读 evdev 绕过这个问题：
+
+**触发键：手机壳上的电源键（`BTN_MODE`）。**
+
 ```bash
-# 推到手机
 adb push tools/case-button-toggle.sh /data/local/tmp/
 adb shell su -c "sh /data/local/tmp/case-button-toggle.sh"
 ```
 
-脚本会自动找名字是「复古掌机保护壳」的 input 节点，监听 BTN_MODE 并广播。
-想开机自启就放进 Magisk 的 `service.d` 里（注意先 sleep 几秒等系统起来）。
+开机自启：把它放到 `/data/adb/service.d/`，`chmod 755`。
+
+想换触发键就改脚本里 `case` 那行匹配的键名（`BTN_SELECT`、`BTN_EAST` = B、
+`BTN_NORTH` = Y、`BTN_WEST` = X、`BTN_GAMEPAD` = A）。
 
 ## 已知限制
 
