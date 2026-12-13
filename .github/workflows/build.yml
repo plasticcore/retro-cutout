@@ -15,16 +15,40 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      # GitHub 的 ubuntu runner 自带 Android SDK（platform 34/35 已装好），
-      # 不再手动 sdkmanager，少一步就少一个失败点。
+      # 只负责把 ANDROID_HOME / ANDROID_SDK_ROOT 设好，不装任何包
+      - uses: android-actions/setup-android@v3
+
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.7'
 
+      # Maven Central 对共享 runner 频繁 429，失败就退避重试，
+      # 已经下好的依赖会留在 Gradle 缓存里，重试通常一次就过。
       - name: Build debug APK
-        run: gradle assembleDebug --no-daemon --stacktrace
+        run: |
+          set -o pipefail
+          for i in 1 2 3; do
+            echo "===== attempt $i ====="
+            if gradle assembleDebug --no-daemon --stacktrace 2>&1 | tee -a build.log; then
+              exit 0
+            fi
+            echo "attempt $i failed, sleeping 20s"
+            sleep 20
+          done
+          exit 1
+
+      - name: Failure summary
+        if: failure()
+        run: |
+          {
+            echo '## Build failed'
+            echo '```'
+            tail -n 80 build.log || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@v4
+        if: success()
         with:
           name: RetroCutout-debug-apk
           if-no-files-found: error
