@@ -5,6 +5,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.net.Uri
 import android.os.Build
 import android.view.Display
 import android.view.Gravity
@@ -18,16 +19,14 @@ import java.lang.ref.WeakReference
  *
  * 三种模式（只在背屏 display 1 生效）：
  *   FILL   铺满 904×572，画面伸到摄像头下面
- *   CUSTOM 自定义宽度（608..904），窗口右对齐；摄像头会覆盖左侧 (宽度-608) px 的画面
+ *   CUSTOM 自定义宽度（608..904）+ 向右平移（0..296），摄像头会覆盖一部分画面
  *   AVOID  避让摄像头，系统默认 608×572
  *
  * 主屏（display 0）永远恢复默认：不强制铺满，避免圆角裁切画面。
  *
- * 触发方式：
- *   - 壳上的电源键（由 Magisk 模块里的脚本发 TOGGLE 广播）
- *   - 广播 com.retrocutout.TOGGLE             : 在 FILL 和 CUSTOM 之间切换
- *   - 广播 com.retrocutout.SET                : extras mode=fill|custom|avoid, width=608..904
- *   - 广播 com.retrocutout.WIDTH_UP / WIDTH_DOWN : 自定义宽度 ±64px（循环）
+ * 设置由设置 App 写入自己的 SharedPreferences，RetroArch 进程通过
+ * SettingsProvider（content://com.retrocutout.settings/settings）读取；
+ * 设置 App 修改时还会发 com.retrocutout.SET 广播实时应用。
  */
 object CutoutController {
 
@@ -42,11 +41,8 @@ object CutoutController {
     private const val PREFS = "retrocutout"
     private const val KEY_MODE = "mode"
     private const val KEY_WIDTH = "width"
+    private const val KEY_SHIFT = "shift"
     private const val KEY_FILL_OLD = "fill"
-
-    private const val MODE_FILL = 0
-    private const val MODE_CUSTOM = 1
-    private const val MODE_AVOID = 2
 
     private const val CUTOUT_DEFAULT = 0       // LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT
     private const val CUTOUT_SHORT_EDGES = 1   // LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
@@ -54,15 +50,17 @@ object CutoutController {
 
     private const val REAR_W = 904
     private const val AVOID_W = 608            // 904 - 296 摄像头挖孔
-    private const val MIN_W = 608
-    private const val MAX_W = 904
-    private const val DEFAULT_W = 736
+    private const val MIN_W = SettingsStore.MIN_WIDTH
+    private const val MAX_W = SettingsStore.MAX_WIDTH
+    private const val MIN_SHIFT = SettingsStore.MIN_SHIFT
+    private const val MAX_SHIFT = SettingsStore.MAX_SHIFT
     private const val STEP = 64
 
     private var activityRef: WeakReference<Activity>? = null
     private var receiverRegistered = false
-    private var mode = MODE_FILL
-    private var customWidth = DEFAULT_W
+    private var mode = SettingsStore.MODE_FILL
+    private var customWidth = SettingsStore.DEFAULT_WIDTH
+    private var shiftX = SettingsStore.DEFAULT_SHIFT
     private var retryStep = 0
 
     private val receiver = object : BroadcastReceiver() {
@@ -99,7 +97,14 @@ object CutoutController {
             }
         }
 
-        loadPrefs(activity)
+        val st = queryProvider(activity)
+        if (st != null) {
+            mode = st.mode
+            customWidth = st.width
+            shiftX = st.shift
+        } else {
+            loadOldPrefs(activity)
+        }
         retryStep = 0
         apply(activity, announce = false)
     }
@@ -108,19 +113,74 @@ object CutoutController {
         activityRef?.get()?.let { toggle(it) }
     }
 
+    private fun queryProvider(activity: Activity): SettingsStore.State? {
+        return try {
+            activity.contentResolver
+                .query(Uri.parse(SettingsStore.URI), null, null, null, null)
+                ?.use { c ->
+                    if (!c.moveToFirst()) return@use null
+                    val mi = c.getColumnIndex(SettingsStore.KEY_MODE)
+                    val wi = c.getColumnIndex(SettingsStore.KEY_WIDTH)
+                    val si = c.getColumnIndex(SettingsStore.KEY_SHIFT)
+                    if (mi < 0 || wi < 0) return@use null
+                    val m = c.getInt(mi).let {
+                        if (it in SettingsStore.MODE_FILL..SettingsStore.MODE_AVOID) it
+                        else SettingsStore.MODE_FILL
+                    }
+                    val w = c.getInt(wi).coerceIn(MIN_W, MAX_W)
+                    val s = if (si >= 0) c.getInt(si).coerceIn(MIN_SHIFT, MAX_SHIFT)
+                    else (MAX_W - w).coerceIn(MIN_SHIFT, MAX_SHIFT)
+                    SettingsStore.State(m, w, s)
+                }
+        } catch (t: Throwable) {
+            null
+        }
+    }
+
+    private fun loadOldPrefs(activity: Activity) {
+        val p = activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        customWidth = p.getInt(KEY_WIDTH, SettingsStore.DEFAULT_WIDTH).coerceIn(MIN_W, MAX_W)
+        val defaultShift = (MAX_W - customWidth).coerceIn(MIN_SHIFT, MAX_SHIFT)
+        shiftX = p.getInt(KEY_SHIFT, defaultShift).coerceIn(MIN_SHIFT, MAX_SHIFT)
+        val saved = p.getInt(KEY_MODE, -1)
+        mode = if (saved >= 0) saved else {
+            if (p.contains(KEY_FILL_OLD)) {
+                if (p.getBoolean(KEY_FILL_OLD, false)) SettingsStore.MODE_FILL
+                else SettingsStore.MODE_AVOID
+            } else {
+                SettingsStore.MODE_FILL
+            }
+        }
+    }
+
+    private fun saveCache(activity: Activity) {
+        try {
+            activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .putInt(KEY_MODE, mode)
+                .putInt(KEY_WIDTH, customWidth)
+                .putInt(KEY_SHIFT, shiftX)
+                .putBoolean(KEY_FILL_OLD, mode == SettingsStore.MODE_FILL)
+                .apply()
+        } catch (t: Throwable) {
+            // ignore
+        }
+    }
+
     private fun handleSet(activity: Activity, intent: Intent) {
         val modeStr = intent.getStringExtra("mode")?.lowercase()
-        when (modeStr) {
-            "fill" -> mode = MODE_FILL
-            "custom" -> mode = MODE_CUSTOM
-            "avoid" -> mode = MODE_AVOID
-        }
+        val m = SettingsStore.modeFromName(modeStr)
+        if (m != null) mode = m
         val w = intent.getIntExtra("width", -1)
         if (w > 0) {
             customWidth = w.coerceIn(MIN_W, MAX_W)
-            if (modeStr == null) mode = MODE_CUSTOM
+            if (m == null) mode = SettingsStore.MODE_CUSTOM
         }
-        savePrefs(activity)
+        val s = intent.getIntExtra("shift", -1)
+        if (s >= 0) {
+            shiftX = s.coerceIn(MIN_SHIFT, MAX_SHIFT)
+            if (m == null && w <= 0) mode = SettingsStore.MODE_CUSTOM
+        }
+        saveCache(activity)
         retryStep = 0
         apply(activity, announce = true)
     }
@@ -131,38 +191,18 @@ object CutoutController {
         } else {
             if (customWidth <= MIN_W) MAX_W else (customWidth + delta).coerceAtLeast(MIN_W)
         }
-        mode = MODE_CUSTOM
-        savePrefs(activity)
+        mode = SettingsStore.MODE_CUSTOM
+        saveCache(activity)
         retryStep = 0
         apply(activity, announce = true)
     }
 
     private fun toggle(activity: Activity) {
-        mode = if (mode == MODE_CUSTOM) MODE_FILL else MODE_CUSTOM
-        savePrefs(activity)
+        mode = if (mode == SettingsStore.MODE_CUSTOM) SettingsStore.MODE_FILL
+        else SettingsStore.MODE_CUSTOM
+        saveCache(activity)
         retryStep = 0
         apply(activity, announce = true)
-    }
-
-    private fun loadPrefs(activity: Activity) {
-        val p = activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        customWidth = p.getInt(KEY_WIDTH, DEFAULT_W).coerceIn(MIN_W, MAX_W)
-        val saved = p.getInt(KEY_MODE, -1)
-        mode = if (saved >= 0) saved else {
-            if (p.contains(KEY_FILL_OLD)) {
-                if (p.getBoolean(KEY_FILL_OLD, false)) MODE_FILL else MODE_AVOID
-            } else {
-                MODE_FILL
-            }
-        }
-    }
-
-    private fun savePrefs(activity: Activity) {
-        activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .putInt(KEY_MODE, mode)
-            .putInt(KEY_WIDTH, customWidth)
-            .putBoolean(KEY_FILL_OLD, mode == MODE_FILL)
-            .apply()
     }
 
     private fun displayOf(activity: Activity): Display? {
@@ -189,42 +229,45 @@ object CutoutController {
                 activity,
                 CUTOUT_DEFAULT,
                 WindowManager.LayoutParams.MATCH_PARENT,
-                Gravity.TOP or Gravity.START
+                Gravity.TOP or Gravity.START,
+                0
             )
             if (announce) toast(activity, "主屏：默认显示（不铺满）")
             return
         }
 
         when (mode) {
-            MODE_FILL -> setAttrs(
+            SettingsStore.MODE_FILL -> setAttrs(
                 activity,
                 CUTOUT_ALWAYS,
                 WindowManager.LayoutParams.MATCH_PARENT,
-                Gravity.TOP or Gravity.START
+                Gravity.TOP or Gravity.START,
+                0
             )
-            MODE_CUSTOM -> setAttrs(
+            SettingsStore.MODE_CUSTOM -> setAttrs(
                 activity,
                 CUTOUT_ALWAYS,
                 customWidth,
                 Gravity.TOP or Gravity.START,
-                REAR_W - customWidth
+                shiftX
             )
             else -> setAttrs(
                 activity,
                 CUTOUT_DEFAULT,
                 WindowManager.LayoutParams.MATCH_PARENT,
-                Gravity.TOP or Gravity.START
+                Gravity.TOP or Gravity.START,
+                0
             )
         }
 
-        if (mode == MODE_FILL || mode == MODE_CUSTOM) {
+        if (mode == SettingsStore.MODE_FILL || mode == SettingsStore.MODE_CUSTOM) {
             activity.window.decorView.postDelayed({ verify(activity, announce) }, 400)
         } else if (announce) {
             toast(activity, "避让摄像头：608×572")
         }
     }
 
-    private fun setAttrs(activity: Activity, cutoutMode: Int, width: Int, gravity: Int, x: Int = 0) {
+    private fun setAttrs(activity: Activity, cutoutMode: Int, width: Int, gravity: Int, x: Int) {
         try {
             val w = activity.window
             val attrs = w.attributes
@@ -244,33 +287,41 @@ object CutoutController {
         if (!isRear(activity)) return
 
         val expected = when (mode) {
-            MODE_FILL -> REAR_W
-            MODE_CUSTOM -> customWidth
+            SettingsStore.MODE_FILL -> REAR_W
+            SettingsStore.MODE_CUSTOM -> customWidth
             else -> return
         }
-        val w = activity.window.decorView.width
+        val decor = activity.window.decorView
+        val w = decor.width
 
         if (w != expected && retryStep == 0) {
             // ALWAYS 对 targetSdk < 30 的应用可能被忽略，失败就退到 SHORT_EDGES
             retryStep = 1
-            val width = if (mode == MODE_CUSTOM) customWidth else WindowManager.LayoutParams.MATCH_PARENT
-            val x = if (mode == MODE_CUSTOM) REAR_W - customWidth else 0
+            val width = if (mode == SettingsStore.MODE_CUSTOM) customWidth
+            else WindowManager.LayoutParams.MATCH_PARENT
+            val x = if (mode == SettingsStore.MODE_CUSTOM) shiftX else 0
             setAttrs(activity, CUTOUT_SHORT_EDGES, width, Gravity.TOP or Gravity.START, x)
-            activity.window.decorView.postDelayed({ verify(activity, announce) }, 400)
+            decor.postDelayed({ verify(activity, announce) }, 400)
             return
         }
 
         if (announce) {
             when (mode) {
-                MODE_FILL -> toast(
+                SettingsStore.MODE_FILL -> toast(
                     activity,
                     if (w > 760) "铺满：904×572（含摄像头区域）"
                     else "铺满失败：实际宽度 ${w}px"
                 )
-                MODE_CUSTOM -> {
-                    val covered = (customWidth - AVOID_W).coerceAtLeast(0)
+                SettingsStore.MODE_CUSTOM -> {
+                    val loc = IntArray(2)
+                    decor.getLocationOnScreen(loc)
+                    val actualX = loc[0]
+                    val covered = minOf(customWidth, (296 - actualX).coerceAtLeast(0))
                     if (w == expected) {
-                        toast(activity, "自定义宽度 ${w}px（摄像头覆盖 ${covered}px）")
+                        toast(
+                            activity,
+                            "自定义：宽 ${w}px · 平移 ${actualX}px · 摄像头覆盖 ${covered}px"
+                        )
                     } else {
                         toast(activity, "自定义未生效：实际宽度 ${w}px")
                     }

@@ -1,18 +1,30 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- 无 Activity：不在桌面留图标，只作为 LSPosed 模块存在 -->
+    <!-- 无桌面图标：设置界面可通过 Magisk 模块「操作」按钮或 adb 打开 -->
     <application
         android:allowBackup="true"
         android:label="RetroCutout"
-        android:supportsRtl="true">
+        android:supportsRtl="true"
+        android:theme="@android:style/Theme.DeviceDefault">
+
+        <activity
+            android:name=".SettingsActivity"
+            android:exported="true"
+            android:label="RetroCutout 设置"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />
+
+        <provider
+            android:name=".SettingsProvider"
+            android:authorities="com.retrocutout.settings"
+            android:exported="true" />
 
         <meta-data
             android:name="xposedmodule"
             android:value="true" />
         <meta-data
             android:name="xposeddescription"
-            android:value="RetroArch 背屏切换：铺满（含摄像头区域）⇄ 避让摄像头" />
+            android:value="RetroArch 背屏窗口：铺满 / 自定义宽度与平移 / 避让摄像头" />
         <meta-data
             android:name="xposedminversion"
             android:value="93" />

@@ -2,25 +2,23 @@
 # RetroCutout 按键触发器
 #
 # 触发规则：
-#   - 只在电源键（BTN_MODE）**抬起**时切换，按下不触发；
-#   - 按住电源键期间有任何其他按键/摇杆事件，判定为组合键（power+下 之类），整段手势作废；
-#   - 按下电源键之前就已经按着别的键，同样作废；
-#   - 按住超过 3 秒作废（那是关机动作）；
-#   - 两次触发间隔至少 1 秒，防连发。
+#   - 单击电源键（BTN_MODE），抬起时：铺满 <-> 自定义
+#   - 电源键 + 十字下（ABS_HAT0Y=1），抬起电源键时：背屏避让（avoid）
+#   - 电源键按住期间按了其他键/方向键：视为组合键，不触发切换
+#   - 按住超过 3 秒作废（关机动作）
+#   - 两次触发间隔至少 1 秒，防连发
 #
 # 保护：
-#   - 壳关闭后输入节点会消失，`getevent` 此时会在 ENODEV/EOF 上空转吃满一个核。
-#     看门狗每 3 秒检查一次节点是否还在、getevent 是否在空转，发现就杀掉重来。
-#   - 另有 timeout 300 兜底。
-#
-# 动作：发广播让 RetroArch 里的 RetroCutout 模块切换「铺满 / 避让摄像头」。
+#   - 壳关闭后输入节点会消失，getevent 会空转吃满一个核；看门狗会杀掉重来
+#   - timeout 300 兜底
 #
 # 排查：
 #   DEBUG=1 sh case-button-toggle.sh
 #   tail -f /data/local/tmp/retrocutout.log
 
 PKG=com.retroarch
-ACTION=com.retrocutout.TOGGLE
+ACTION_TOGGLE=com.retrocutout.TOGGLE
+ACTION_SET=com.retrocutout.SET
 LOG=/data/local/tmp/retrocutout.log
 DEBUG=${DEBUG:-0}
 TRIGGER=${TRIGGER:-BTN_MODE}
@@ -37,7 +35,7 @@ FAILS=0
 while true; do
   DEV=$(find_dev)
   if [ -z "$DEV" ]; then
-    # 壳没连上时退避查：5s × 5 → 30s → 60s
+    # 壳没连上时退避查：5s x 5 -> 30s -> 60s
     FAILS=$((FAILS + 1))
     if [ "$FAILS" -gt 10 ]; then
       sleep 60
@@ -65,7 +63,6 @@ while true; do
       if [ -z "$P" ]; then break; fi
       J=$(awk '{print $14+$15}' "/proc/$P/stat" 2>/dev/null)
       if [ -n "$J" ] && [ "$LASTJ" != "0" ]; then
-        # 3 秒内吃掉 1 秒以上 CPU -> 判定空转
         if [ $((J - LASTJ)) -ge 100 ]; then
           echo "RetroCutout: getevent spinning, kill $P" >> "$LOG"
           kill "$P" 2>/dev/null
@@ -80,6 +77,8 @@ while true; do
 
   POWER=0
   COMBO=0
+  COMBO_AVOID=0
+  DOWN_HELD=0
   OTHER=0
   DOWN_T=0
   LAST=0
@@ -96,21 +95,34 @@ while true; do
         POWER=1
         DOWN_T=$(date +%s)
         if [ "$OTHER" -gt 0 ]; then COMBO=1; else COMBO=0; fi
+        if [ "$DOWN_HELD" = "1" ]; then COMBO_AVOID=1; else COMBO_AVOID=0; fi
         ;;
       *"$TRIGGER"*UP*)
         if [ "$POWER" = "1" ]; then
           NOW=$(date +%s)
           HELD=$((NOW - DOWN_T))
-          if [ "$COMBO" = "0" ] && [ "$HELD" -le 3 ] && [ $((NOW - LAST)) -ge 1 ]; then
+          if [ "$COMBO_AVOID" = "1" ] && [ "$HELD" -le 3 ] && [ $((NOW - LAST)) -ge 1 ]; then
             LAST=$NOW
-            am broadcast -a "$ACTION" -p "$PKG" >/dev/null 2>&1
+            am broadcast -a "$ACTION_SET" -p "$PKG" --es mode avoid >/dev/null 2>&1
+            echo "RetroCutout: avoid on release (held ${HELD}s) at $NOW" >> "$LOG"
+          elif [ "$COMBO" = "0" ] && [ "$HELD" -le 3 ] && [ $((NOW - LAST)) -ge 1 ]; then
+            LAST=$NOW
+            am broadcast -a "$ACTION_TOGGLE" -p "$PKG" >/dev/null 2>&1
             echo "RetroCutout: toggled on release (held ${HELD}s) at $NOW" >> "$LOG"
           else
-            echo "RetroCutout: skipped (combo=$COMBO held=${HELD}s)" >> "$LOG"
+            echo "RetroCutout: skipped (combo=$COMBO avoid=$COMBO_AVOID held=${HELD}s)" >> "$LOG"
           fi
         fi
         POWER=0
         COMBO=0
+        COMBO_AVOID=0
+        ;;
+      *EV_KEY*BTN_DPAD_DOWN*DOWN*)
+        DOWN_HELD=1
+        if [ "$POWER" = "1" ]; then COMBO_AVOID=1; fi
+        ;;
+      *EV_KEY*BTN_DPAD_DOWN*UP*)
+        DOWN_HELD=0
         ;;
       *EV_KEY*DOWN*)
         OTHER=$((OTHER + 1))
@@ -120,8 +132,24 @@ while true; do
         if [ "$OTHER" -gt 0 ]; then OTHER=$((OTHER - 1)); fi
         if [ "$POWER" = "1" ]; then COMBO=1; fi
         ;;
+      *EV_ABS*ABS_HAT0Y*)
+        VAL=${line##* }
+        case "$VAL" in
+          00000001|1)
+            DOWN_HELD=1
+            if [ "$POWER" = "1" ]; then COMBO_AVOID=1; fi
+            ;;
+          00000000|0)
+            DOWN_HELD=0
+            ;;
+          *)
+            # 上方向(-1/ffffffff)
+            DOWN_HELD=0
+            if [ "$POWER" = "1" ]; then COMBO=1; fi
+            ;;
+        esac
+        ;;
       *EV_ABS*)
-        # 十字键是 ABS_HAT0X/Y，不走 EV_KEY
         if [ "$POWER" = "1" ]; then COMBO=1; fi
         ;;
     esac

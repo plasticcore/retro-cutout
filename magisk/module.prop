@@ -1,6 +1,6 @@
 id=retrocutout
 name=RetroCutout 按键触发器
-version=v1.5
-versionCode=6
+version=v1.6
+versionCode=7
 author=plasticcore
-description=监听小米复古掌机保护壳的电源键(BTN_MODE)，抬起时向 RetroArch 内的 RetroCutout 模块发送广播，在背屏「铺满」和「自定义宽度」之间切换。按住电源键期间按其他键或十字键视为组合键，不触发；壳未连接时退避查询；壳关闭导致输入节点消失时看门狗会终止空转的 getevent；管理器「操作」按钮可循环调整自定义宽度。依赖已安装的 RetroCutout APK 1.2+（LSPosed 作用域 com.retroarch）。
+description=监听小米复古掌机保护壳的电源键(BTN_MODE)：单击抬起在背屏「铺满」和「自定义宽度」间切换；电源键+十字下抬起设为「背屏避让」。壳未连接时退避查询；壳关闭时看门狗终止空转的 getevent；管理器「操作」按钮打开 RetroCutout 设置界面。依赖已安装的 RetroCutout APK 1.3+（LSPosed 作用域 com.retroarch）。

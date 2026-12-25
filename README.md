@@ -5,15 +5,30 @@
 **背屏（display 1）三种模式：**
 
 - **铺满** 904×572（画面伸到摄像头下面）
-- **自定义** 608～904px 宽度，窗口右对齐；摄像头会覆盖左侧 `宽度-608` px 的画面
+- **自定义** 608～904px 宽度 + 向右平移 0～296px（窗口左边缘距屏幕左侧），摄像头会覆盖一部分画面
 - **避让** 608×572（系统默认，完全不压摄像头）
 
 **主屏（display 0）永远恢复默认**：不强制铺满，避免圆角裁切画面。
 
-切换只改窗口的 `layoutInDisplayCutoutMode` 和窗口宽度，不动 RetroArch 的任何设置。
+切换只改窗口的 `layoutInDisplayCutoutMode` 和窗口宽度/位置，不动 RetroArch 的任何设置。
 RetroArch 的宽高比设为「核心提供 / 保持宽高比」时，画面会自动缩放居中到当前窗口。
 
-模式 1（铺满）和 2（自定义）用壳上的电源键切换（由 Magisk 模块里的脚本发 `TOGGLE` 广播）。
+## 设置界面
+
+APK 内置一个类似 Miuix / HyperIsland 风格的设置 Activity（深/浅色跟随系统），
+可以实时预览并调整：模式（铺满/自定义/避让）、自定义宽度、向右平移。
+
+- 没有桌面图标；通过 Magisk/SukiSU 模块页面的「操作」按钮打开（v1.6 起 action.sh 改为打开设置），
+  或 `adb shell am start -n com.retrocutout/.SettingsActivity`
+- 设置保存在模块 App 自己的 SharedPreferences，RetroArch 进程通过
+  `SettingsProvider`（`content://com.retrocutout.settings/settings`）读取，
+  同时设置界面会发 `com.retrocutout.SET` 广播实时应用。
+
+## 触发方式
+
+- **电源键单击**（抬起时）：铺满 ⇄ 自定义
+- **电源键 + 十字下**（抬起电源键时）：背屏避让（`avoid`）
+- **电源键按住期间按其他键**：视为组合键，不触发；长按超过 3 秒作废；1 秒防抖
 
 ## 广播命令
 
@@ -30,17 +45,17 @@ adb shell am broadcast -a com.retrocutout.SET -p com.retroarch --es mode custom 
 # 自定义宽度 ±64（循环 608→672→…→904→608），并切到 custom
 adb shell am broadcast -a com.retrocutout.WIDTH_UP -p com.retroarch
 adb shell am broadcast -a com.retrocutout.WIDTH_DOWN -p com.retroarch
+
+# 设置向右平移（0～296px）与宽度同时切到 custom
+adb shell am broadcast -a com.retrocutout.SET -p com.retroarch --es mode custom --ei width 800 --ei shift 120
 ```
 
-Magisk 模块的「操作」按钮就是发 `WIDTH_UP`，每点一次宽度循环一档。
+Magisk 模块 v1.6 的「操作」按钮打开设置界面（不再是循环宽度）。
 
-## 触发方式
+## 按键脚本兜底
 
-1. **手机壳的电源键**：由 Magisk 模块 `RetroCutout 按键触发器` 的脚本监听，抬起时发 `TOGGLE` 广播（铺满 ↔ 自定义）；
-2. **广播**：见上面的广播命令；
-3. 如果按键拦截在你的机器上不生效（RetroArch 走原生输入队列时可能绕过 Java 层），
-   用 `tools/case-button-toggle.sh` 兜底：它直接读 evdev，看到 BTN_MODE
-   抬起就发上面那条广播，完全不依赖 RetroArch 的输入路径。
+如果模块里的按键 hook 不生效（RetroArch 走原生输入队列时可能绕过 Java 层），
+用 `tools/case-button-toggle.sh`：它直接读 evdev，看到 BTN_MODE 抬起发对应广播，完全不依赖 RetroArch 的输入路径。
 
 ## 构建
 
@@ -76,7 +91,7 @@ Xposed API 用的是 `xposed-stub` 模块里的本地 stub（`compileOnly`，不
    adb shell am start --display 1 -n com.retroarch/com.retroarch.browser.mainmenu.MainMenuActivity
    ```
 
-5. 进游戏后按壳上的 MODE 键，应该看到 Toast 提示「铺满 / 避让」。
+5. 打开设置界面调整模式/宽度/平移；或进游戏后按壳上的电源键（铺满⇄自定义）或电源键+十字下（避让）。
 
 ## 兜底：按键不生效时
 
