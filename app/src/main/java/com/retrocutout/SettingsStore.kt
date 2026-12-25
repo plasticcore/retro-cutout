@@ -26,16 +26,17 @@ object SettingsStore {
     const val DEFAULT_WIDTH = 736
     const val DEFAULT_SHIFT = 168     // 904 - 736，右对齐
 
-    // 避让组合键：电源键 + 该键。按键名与 evdev 的 BTN_* 一致；DPAD_DOWN 表示十字下方向轴。
-    const val DEFAULT_AVOID = "BTN_NORTH"   // Y
+    // 避让组合键：电源键 + 该键。按键名与 evdev 的 BTN_* 一致；DPAD_* 表示十字方向轴。
+    const val DEFAULT_AVOID = "BTN_START"   // START
     val avoidOptions: List<Pair<String, String>> = listOf(
+        "BTN_START" to "START",
         "BTN_NORTH" to "Y",
         "DPAD_DOWN" to "十字下",
+        "DPAD_UP" to "十字上",
         "BTN_WEST" to "X",
         "BTN_EAST" to "B",
         "BTN_GAMEPAD" to "A",
         "BTN_SELECT" to "SELECT",
-        "BTN_START" to "START",
         "BTN_TL" to "L1",
         "BTN_TR" to "R1"
     )
