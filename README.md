@@ -15,19 +15,19 @@ RetroArch 的宽高比设为「核心提供 / 保持宽高比」时，画面会�
 
 ## 设置界面
 
-APK 内置一个类似 Miuix / HyperIsland 风格的设置 Activity（深/浅色跟随系统），
-可以实时预览并调整：模式（铺满/自定义/避让）、自定义宽度、向右平移。
+APK 内置设置 Activity（类似 Miuix / HyperIsland 风格），支持「跟随系统 / 浅色 / 深色」三种外观，
+可以实时预览并调整：模式（铺满/自定义/避让）、自定义宽度、向右平移、避让组合键。
 
-- 没有桌面图标；通过 Magisk/SukiSU 模块页面的「操作」按钮打开（v1.6 起 action.sh 改为打开设置），
+- App 已注册桌面图标，可以从桌面或 LSPosed 打开；也可以通过 Magisk/SukiSU 模块页面的「操作」按钮打开，
   或 `adb shell am start -n com.retrocutout/.SettingsActivity`
-- 设置保存在模块 App 自己的 SharedPreferences，RetroArch 进程通过
+- 设置保存在模块 App 自己的 SharedPreferences，RetroArch 进程和按键脚本通过
   `SettingsProvider`（`content://com.retrocutout.settings/settings`）读取，
   同时设置界面会发 `com.retrocutout.SET` 广播实时应用。
 
 ## 触发方式
 
 - **电源键单击**（抬起时）：铺满 ⇄ 自定义
-- **电源键 + 十字下**（抬起电源键时）：背屏避让（`avoid`）
+- **电源键 + 避让组合键**（抬起电源键时）：背屏避让（`avoid`），默认 **Y**，可在设置界面改成十字下/X/B/A/SELECT/START/L1/R1
 - **电源键按住期间按其他键**：视为组合键，不触发；长按超过 3 秒作废；1 秒防抖
 
 ## 广播命令

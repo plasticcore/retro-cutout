@@ -18,6 +18,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.Window
 import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.SeekBar
@@ -32,10 +33,14 @@ class SettingsActivity : Activity() {
     private lateinit var widthBar: SeekBar
     private lateinit var shiftBar: SeekBar
     private lateinit var modeButtons: Array<TextView>
+    private lateinit var themeButtons: Array<TextView>
+    private lateinit var avoidButtons: List<TextView>
 
     private var mode = SettingsStore.MODE_FILL
     private var width = SettingsStore.DEFAULT_WIDTH
     private var shift = SettingsStore.DEFAULT_SHIFT
+    private var avoidKey = SettingsStore.DEFAULT_AVOID
+    private var themePref = SettingsStore.THEME_SYSTEM
 
     private var dark = true
     private var bgColor = 0
@@ -54,8 +59,14 @@ class SettingsActivity : Activity() {
     }
 
     private fun initColors() {
-        dark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+        themePref = SettingsStore.loadTheme(this)
+        val systemDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
             Configuration.UI_MODE_NIGHT_YES
+        dark = when (themePref) {
+            SettingsStore.THEME_DARK -> true
+            SettingsStore.THEME_LIGHT -> false
+            else -> systemDark
+        }
         if (dark) {
             bgColor = Color.parseColor("#000000")
             cardColor = Color.parseColor("#1C1C1E")
@@ -148,6 +159,36 @@ class SettingsActivity : Activity() {
             label("左侧 296px 为摄像头区域；蓝色框为游戏窗口", 12f, false, subColor)
         )
 
+        // 外观（黑暗模式）
+        val themeCard = addCard(root, "外观")
+        val themeRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(14) }
+        }
+        val themeNames = arrayOf("跟随系统", "浅色", "深色")
+        themeButtons = Array(3) { i ->
+            val tv = TextView(this).apply {
+                text = themeNames[i]
+                gravity = Gravity.CENTER
+                textSize = 15f
+                setPadding(dp(8), dp(12), dp(8), dp(12))
+                isClickable = true
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                    .apply { marginEnd = if (i < 2) dp(8) else 0 }
+                setOnClickListener {
+                    SettingsStore.saveTheme(this@SettingsActivity, i)
+                    this@SettingsActivity.recreate()
+                }
+            }
+            themeRow.addView(tv)
+            tv
+        }
+        themeCard.addView(themeRow)
+        refreshThemeButtons()
+
         // 背屏模式
         val modeCard = addCard(root, "背屏模式")
         val modeRow = LinearLayout(this).apply {
@@ -173,6 +214,51 @@ class SettingsActivity : Activity() {
             tv
         }
         modeCard.addView(modeRow)
+
+        // 避让快捷键
+        val shortcutCard = addCard(root, "避让快捷键")
+        shortcutCard.addView(
+            label("电源键 + 选择的键（松开电源键时触发避让）", 12f, false, subColor).apply {
+                setPadding(0, dp(8), 0, 0)
+            }
+        )
+        val hsv = HorizontalScrollView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(12) }
+            isHorizontalScrollBarEnabled = false
+        }
+        val avoidRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        avoidButtons = SettingsStore.avoidOptions.map { pair ->
+            val tv = TextView(this).apply {
+                text = pair.second
+                textSize = 14f
+                gravity = Gravity.CENTER
+                setPadding(dp(16), dp(9), dp(16), dp(9))
+                isClickable = true
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { marginEnd = dp(8) }
+                setOnClickListener {
+                    avoidKey = pair.first
+                    refreshAvoidButtons()
+                    saveAndApply()
+                }
+            }
+            avoidRow.addView(tv)
+            tv
+        }
+        hsv.addView(
+            avoidRow,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT
+            )
+        )
+        shortcutCard.addView(hsv)
+        refreshAvoidButtons()
 
         // 自定义宽度
         val widthCard = addCard(root, "自定义宽度")
@@ -324,7 +410,7 @@ class SettingsActivity : Activity() {
         infoCard.addView(
             TextView(this).apply {
                 text = "• 电源键单击：铺满 ⇄ 自定义\n" +
-                    "• 电源键 + 十字下：背屏避让（avoid）\n" +
+                    "• 电源键 + 避让键：背屏避让（可在上方自定义，默认 Y）\n" +
                     "• 主屏始终保持默认，不铺满\n" +
                     "• 修改实时生效，重启后保留"
                 textSize = 14f
@@ -385,16 +471,39 @@ class SettingsActivity : Activity() {
         }
     }
 
+    private fun refreshThemeButtons() {
+        if (!::themeButtons.isInitialized) return
+        themeButtons.forEachIndexed { i, tv ->
+            val selected = i == themePref
+            tv.background = roundBg(if (selected) accentColor else trackColor, 18)
+            tv.setTextColor(if (selected) Color.WHITE else textColor)
+            tv.typeface = if (selected) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+        }
+    }
+
+    private fun refreshAvoidButtons() {
+        if (!::avoidButtons.isInitialized) return
+        val selectedIndex = SettingsStore.avoidOptions.indexOfFirst { it.first == avoidKey }
+        avoidButtons.forEachIndexed { i, tv ->
+            val selected = i == selectedIndex
+            tv.background = roundBg(if (selected) accentColor else trackColor, 18)
+            tv.setTextColor(if (selected) Color.WHITE else textColor)
+            tv.typeface = if (selected) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+        }
+    }
+
     private fun applyState(state: SettingsStore.State, announce: Boolean) {
         mode = state.mode
         width = state.width
         shift = state.shift
+        avoidKey = state.avoidKey
 
         widthBar.progress = width - SettingsStore.MIN_WIDTH
         shiftBar.progress = shift
         widthLabel.text = "$width px"
         shiftLabel.text = "$shift px"
         refreshModeButtons()
+        refreshAvoidButtons()
         preview.update(mode, width, shift, dark, accentColor, bgColor, cardColor, subColor)
 
         if (announce) {
@@ -403,7 +512,7 @@ class SettingsActivity : Activity() {
     }
 
     private fun saveAndApply() {
-        SettingsStore.save(this, SettingsStore.State(mode, width, shift))
+        SettingsStore.save(this, SettingsStore.State(mode, width, shift, avoidKey))
         val intent = Intent(SettingsStore.ACTION_SET).setPackage("com.retroarch")
             .putExtra("mode", SettingsStore.modeName(mode))
             .putExtra("width", width)

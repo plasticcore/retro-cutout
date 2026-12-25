@@ -249,7 +249,8 @@ object CutoutController {
                 CUTOUT_ALWAYS,
                 customWidth,
                 Gravity.TOP or Gravity.START,
-                shiftX
+                shiftX,
+                noLimits = true
             )
             else -> setAttrs(
                 activity,
@@ -267,7 +268,14 @@ object CutoutController {
         }
     }
 
-    private fun setAttrs(activity: Activity, cutoutMode: Int, width: Int, gravity: Int, x: Int) {
+    private fun setAttrs(
+        activity: Activity,
+        cutoutMode: Int,
+        width: Int,
+        gravity: Int,
+        x: Int,
+        noLimits: Boolean = false
+    ) {
         try {
             val w = activity.window
             val attrs = w.attributes
@@ -277,6 +285,9 @@ object CutoutController {
             attrs.gravity = gravity
             attrs.x = x
             attrs.y = 0
+            val noLimitsFlag = WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
+            attrs.flags = if (noLimits) attrs.flags or noLimitsFlag
+            else attrs.flags and noLimitsFlag.inv()
             w.attributes = attrs
         } catch (t: Throwable) {
             // ignore
@@ -300,7 +311,14 @@ object CutoutController {
             val width = if (mode == SettingsStore.MODE_CUSTOM) customWidth
             else WindowManager.LayoutParams.MATCH_PARENT
             val x = if (mode == SettingsStore.MODE_CUSTOM) shiftX else 0
-            setAttrs(activity, CUTOUT_SHORT_EDGES, width, Gravity.TOP or Gravity.START, x)
+            setAttrs(
+                activity,
+                CUTOUT_SHORT_EDGES,
+                width,
+                Gravity.TOP or Gravity.START,
+                x,
+                noLimits = mode == SettingsStore.MODE_CUSTOM
+            )
             decor.postDelayed({ verify(activity, announce) }, 400)
             return
         }

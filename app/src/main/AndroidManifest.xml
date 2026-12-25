@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- 无桌面图标：设置界面可通过 Magisk 模块「操作」按钮或 adb 打开 -->
     <application
         android:allowBackup="true"
+        android:icon="@drawable/ic_launcher"
         android:label="RetroCutout"
         android:supportsRtl="true"
         android:theme="@android:style/Theme.DeviceDefault">
@@ -12,7 +12,12 @@
             android:name=".SettingsActivity"
             android:exported="true"
             android:label="RetroCutout 设置"
-            android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
 
         <provider
             android:name=".SettingsProvider"

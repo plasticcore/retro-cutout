@@ -22,6 +22,14 @@ ACTION_SET=com.retrocutout.SET
 LOG=/data/local/tmp/retrocutout.log
 DEBUG=${DEBUG:-0}
 TRIGGER=${TRIGGER:-BTN_MODE}
+AVOID_KEY=${AVOID_KEY:-BTN_NORTH}
+
+# 从设置 App 的 ContentProvider 读取当前"避让组合键"（默认 Y = BTN_NORTH）
+refresh_avoid_key() {
+  OUT=$(content query --uri content://com.retrocutout.settings/settings 2>/dev/null)
+  K=$(printf '%s\n' "$OUT" | sed -n 's/.*avoidKey=\([^, ]*\).*/\1/p' | head -1)
+  if [ -n "$K" ]; then AVOID_KEY=$K; fi
+}
 
 find_dev() {
   getevent -pl 2>/dev/null | awk '
@@ -29,7 +37,7 @@ find_dev() {
     /BTN_GAMEPAD/ { if (path != "") { print path; exit } }'
 }
 
-echo "RetroCutout: start, trigger=$TRIGGER debug=$DEBUG" >> "$LOG"
+echo "RetroCutout: start, trigger=$TRIGGER avoid=$AVOID_KEY debug=$DEBUG" >> "$LOG"
 
 FAILS=0
 while true; do
@@ -78,7 +86,7 @@ while true; do
   POWER=0
   COMBO=0
   COMBO_AVOID=0
-  DOWN_HELD=0
+  AVOID_HELD=0
   OTHER=0
   DOWN_T=0
   LAST=0
@@ -92,10 +100,11 @@ while true; do
 
     case "$line" in
       *"$TRIGGER"*DOWN*)
+        refresh_avoid_key
         POWER=1
         DOWN_T=$(date +%s)
         if [ "$OTHER" -gt 0 ]; then COMBO=1; else COMBO=0; fi
-        if [ "$DOWN_HELD" = "1" ]; then COMBO_AVOID=1; else COMBO_AVOID=0; fi
+        if [ "$AVOID_HELD" = "1" ]; then COMBO_AVOID=1; else COMBO_AVOID=0; fi
         ;;
       *"$TRIGGER"*UP*)
         if [ "$POWER" = "1" ]; then
@@ -117,12 +126,12 @@ while true; do
         COMBO=0
         COMBO_AVOID=0
         ;;
-      *EV_KEY*BTN_DPAD_DOWN*DOWN*)
-        DOWN_HELD=1
+      *EV_KEY*" $AVOID_KEY "*DOWN*)
+        AVOID_HELD=1
         if [ "$POWER" = "1" ]; then COMBO_AVOID=1; fi
         ;;
-      *EV_KEY*BTN_DPAD_DOWN*UP*)
-        DOWN_HELD=0
+      *EV_KEY*" $AVOID_KEY "*UP*)
+        AVOID_HELD=0
         ;;
       *EV_KEY*DOWN*)
         OTHER=$((OTHER + 1))
@@ -134,20 +143,25 @@ while true; do
         ;;
       *EV_ABS*ABS_HAT0Y*)
         VAL=${line##* }
-        case "$VAL" in
-          00000001|1)
-            DOWN_HELD=1
-            if [ "$POWER" = "1" ]; then COMBO_AVOID=1; fi
-            ;;
-          00000000|0)
-            DOWN_HELD=0
-            ;;
-          *)
-            # 上方向(-1/ffffffff)
-            DOWN_HELD=0
-            if [ "$POWER" = "1" ]; then COMBO=1; fi
-            ;;
-        esac
+        if [ "$AVOID_KEY" = "DPAD_DOWN" ]; then
+          case "$VAL" in
+            00000001|1)
+              AVOID_HELD=1
+              if [ "$POWER" = "1" ]; then COMBO_AVOID=1; fi
+              ;;
+            00000000|0)
+              AVOID_HELD=0
+              ;;
+            *)
+              # 上方向(-1/ffffffff)
+              AVOID_HELD=0
+              if [ "$POWER" = "1" ]; then COMBO=1; fi
+              ;;
+          esac
+        else
+          # 避让键不是十字下时，power+十字方向属于普通组合键
+          if [ "$POWER" = "1" ]; then COMBO=1; fi
+        fi
         ;;
       *EV_ABS*)
         if [ "$POWER" = "1" ]; then COMBO=1; fi

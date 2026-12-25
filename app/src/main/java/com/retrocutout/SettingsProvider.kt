@@ -8,7 +8,7 @@ import android.net.Uri
 
 /**
  * 只读 ContentProvider：让注入在 RetroArch 进程里的 CutoutController
- * 能读到设置 App 保存的配置（跨进程共享 SharedPreferences 不可行）。
+ * 和 Magisk 脚本都能读到设置 App 保存的配置（跨进程共享 SharedPreferences 不可行）。
  */
 class SettingsProvider : ContentProvider() {
 
@@ -23,10 +23,11 @@ class SettingsProvider : ContentProvider() {
     ): Cursor {
         val ctx = context ?: throw IllegalStateException("no context")
         val state = SettingsStore.load(ctx)
+        val avoidCol = "avoidKey"
         val cols = if (projection != null && projection.isNotEmpty()) {
             projection
         } else {
-            arrayOf(SettingsStore.KEY_MODE, SettingsStore.KEY_WIDTH, SettingsStore.KEY_SHIFT)
+            arrayOf(SettingsStore.KEY_MODE, SettingsStore.KEY_WIDTH, SettingsStore.KEY_SHIFT, avoidCol)
         }
         val cursor = MatrixCursor(cols)
         val row = arrayOfNulls<Any>(cols.size)
@@ -35,6 +36,7 @@ class SettingsProvider : ContentProvider() {
                 SettingsStore.KEY_MODE -> state.mode
                 SettingsStore.KEY_WIDTH -> state.width
                 SettingsStore.KEY_SHIFT -> state.shift
+                avoidCol -> state.avoidKey
                 else -> null
             }
         }
