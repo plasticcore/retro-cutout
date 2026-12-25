@@ -1,23 +1,46 @@
 # RetroCutout
 
-一个只做一件事的 LSPosed 模块：在 RetroArch 运行中，一键在
-**铺满（904×572，画面伸到摄像头区域下面）** 和 **避让摄像头（608×572）** 之间切换。
+一个 LSPosed 模块：在 RetroArch 运行中，管理背屏的窗口大小和摄像头避让。
 
-切换只改窗口的 `layoutInDisplayCutoutMode`，不动 RetroArch 的任何设置。
+**背屏（display 1）三种模式：**
+
+- **铺满** 904×572（画面伸到摄像头下面）
+- **自定义** 608～904px 宽度，窗口右对齐；摄像头会覆盖左侧 `宽度-608` px 的画面
+- **避让** 608×572（系统默认，完全不压摄像头）
+
+**主屏（display 0）永远恢复默认**：不强制铺满，避免圆角裁切画面。
+
+切换只改窗口的 `layoutInDisplayCutoutMode` 和窗口宽度，不动 RetroArch 的任何设置。
 RetroArch 的宽高比设为「核心提供 / 保持宽高比」时，画面会自动缩放居中到当前窗口。
+
+模式 1（铺满）和 2（自定义）用壳上的电源键切换（由 Magisk 模块里的脚本发 `TOGGLE` 广播）。
+
+## 广播命令
+
+```bash
+# 铺满 ↔ 自定义 切换
+adb shell am broadcast -a com.retrocutout.TOGGLE -p com.retroarch
+
+# 直接设置模式：fill / custom / avoid
+adb shell am broadcast -a com.retrocutout.SET -p com.retroarch --es mode custom
+
+# 设置自定义宽度（单位 px，608～904），同时切到 custom
+adb shell am broadcast -a com.retrocutout.SET -p com.retroarch --es mode custom --ei width 760
+
+# 自定义宽度 ±64（循环 608→672→…→904→608），并切到 custom
+adb shell am broadcast -a com.retrocutout.WIDTH_UP -p com.retroarch
+adb shell am broadcast -a com.retrocutout.WIDTH_DOWN -p com.retroarch
+```
+
+Magisk 模块的「操作」按钮就是发 `WIDTH_UP`，每点一次宽度循环一档。
 
 ## 触发方式
 
-1. **手机壳的 MODE 键**（主页键）——模块在 RetroArch 进程里 hook `dispatchKeyEvent` 拦截它；
-2. **广播**：
-
-   ```bash
-   adb shell am broadcast -a com.retrocutout.TOGGLE -p com.retroarch
-   ```
-
+1. **手机壳的电源键**：由 Magisk 模块 `RetroCutout 按键触发器` 的脚本监听，抬起时发 `TOGGLE` 广播（铺满 ↔ 自定义）；
+2. **广播**：见上面的广播命令；
 3. 如果按键拦截在你的机器上不生效（RetroArch 走原生输入队列时可能绕过 Java 层），
-   用 `tools/case-button-toggle.sh` 兜底：它直接读 `/dev/input/event11`，看到 BTN_MODE
-   按下就发上面那条广播，完全不依赖 RetroArch 的输入路径。
+   用 `tools/case-button-toggle.sh` 兜底：它直接读 evdev，看到 BTN_MODE
+   抬起就发上面那条广播，完全不依赖 RetroArch 的输入路径。
 
 ## 构建
 
@@ -75,6 +98,10 @@ adb shell su -c "sh /data/local/tmp/case-button-toggle.sh"
 ## 已知限制
 
 - 改的是**窗口**，不是 RetroArch 的视口。如果你在 RetroArch 里设过自定义视口
-  （X=296 之类），先把视口恢复成默认，否则两种模式的画面会错位。
-- 铺满模式会把画面左侧 296px 送到摄像头模组下面，被挡住是物理现象。
+  （X=296 之类），先把视口恢复成默认，否则各模式的画面会错位。
+- 铺满模式会把画面左侧 296px 送到摄像头模组下面，被挡住是物理现象；
+  自定义宽度模式下摄像头覆盖左侧 `宽度-608` px。
+- 自定义宽度用固定窗口宽度 + 右对齐实现；个别窗口管理策略可能会忽略固定宽度，
+  这时 Toast 会提示「自定义未生效：实际宽度 Npx」。
 - `ALWAYS` 对 targetSdk < 30 的应用可能被系统忽略，模块会自动退到 `SHORT_EDGES` 再试一次。
+- 主屏（display 0）会强制恢复默认切角模式与全宽，不参与铺满/自定义。
