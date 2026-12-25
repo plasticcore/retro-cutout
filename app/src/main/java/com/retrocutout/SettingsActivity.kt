@@ -138,7 +138,10 @@ class SettingsActivity : Activity() {
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 dp(180)
             ).apply { topMargin = dp(12) }
-            update(mode, width, shift, dark, accentColor, bgColor, cardColor, subColor)
+            update(
+                this@SettingsActivity.mode, this@SettingsActivity.width,
+                this@SettingsActivity.shift, dark, accentColor, bgColor, cardColor, subColor
+            )
         }
         previewCard.addView(preview)
         previewCard.addView(
@@ -189,7 +192,7 @@ class SettingsActivity : Activity() {
             }
         )
         widthLabel = TextView(this).apply {
-            text = "$width px"
+            text = "${this@SettingsActivity.width} px"
             textSize = 17f
             setTextColor(accentColor)
             typeface = Typeface.DEFAULT_BOLD
@@ -199,7 +202,7 @@ class SettingsActivity : Activity() {
 
         widthBar = SeekBar(this).apply {
             max = SettingsStore.MAX_WIDTH - SettingsStore.MIN_WIDTH
-            progress = width - SettingsStore.MIN_WIDTH
+            progress = this@SettingsActivity.width - SettingsStore.MIN_WIDTH
             progressTintList = ColorStateList.valueOf(accentColor)
             thumbTintList = ColorStateList.valueOf(accentColor)
             progressBackgroundTintList = ColorStateList.valueOf(trackColor)
@@ -210,13 +213,16 @@ class SettingsActivity : Activity() {
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(seekBar: SeekBar?, p: Int, fromUser: Boolean) {
                     if (!fromUser) return
-                    width = SettingsStore.MIN_WIDTH + p
-                    widthLabel.text = "$width px"
+                    this@SettingsActivity.width = SettingsStore.MIN_WIDTH + p
+                    widthLabel.text = "${this@SettingsActivity.width} px"
                     if (mode != SettingsStore.MODE_CUSTOM) {
                         mode = SettingsStore.MODE_CUSTOM
                         refreshModeButtons()
                     }
-                    preview.update(mode, width, shift, dark, accentColor, bgColor, cardColor, subColor)
+                    preview.update(
+                        mode, this@SettingsActivity.width, shift,
+                        dark, accentColor, bgColor, cardColor, subColor
+                    )
                     saveAndApply()
                 }
 
@@ -271,7 +277,10 @@ class SettingsActivity : Activity() {
                         mode = SettingsStore.MODE_CUSTOM
                         refreshModeButtons()
                     }
-                    preview.update(mode, width, shift, dark, accentColor, bgColor, cardColor, subColor)
+                    preview.update(
+                        mode, this@SettingsActivity.width, shift,
+                        dark, accentColor, bgColor, cardColor, subColor
+                    )
                     saveAndApply()
                 }
 
@@ -291,7 +300,7 @@ class SettingsActivity : Activity() {
             setPadding(0, dp(8), 0, 0)
             isClickable = true
             setOnClickListener {
-                shift = (SettingsStore.MAX_WIDTH - width).coerceIn(
+                shift = (SettingsStore.MAX_WIDTH - this@SettingsActivity.width).coerceIn(
                     SettingsStore.MIN_SHIFT,
                     SettingsStore.MAX_SHIFT
                 )
@@ -301,7 +310,10 @@ class SettingsActivity : Activity() {
                     mode = SettingsStore.MODE_CUSTOM
                     refreshModeButtons()
                 }
-                preview.update(mode, width, shift, dark, accentColor, bgColor, cardColor, subColor)
+                preview.update(
+                    mode, this@SettingsActivity.width, shift,
+                    dark, accentColor, bgColor, cardColor, subColor
+                )
                 saveAndApply()
             }
         }
